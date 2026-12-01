@@ -54,6 +54,39 @@
         background-color: #f5f5f5;
         font-weight: bold;
     }
+    
+    #div_totales_analizados .table {
+        margin-bottom: 0;
+    }
+
+    #div_totales_analizados .table th {
+        vertical-align: middle;
+    }
+
+    #div_totales_analizados .table td {
+        vertical-align: middle;
+    }
+
+    #div_totales_analizados #analizados_periodo {
+        font-size: 12px;
+    }
+
+    #div_totales_analizados .analizados-girando {
+        animation: analizados-girar 1.2s linear infinite;
+        margin-right: 5px;
+    }
+
+    @keyframes analizados-girar {
+
+        from {
+            transform: rotate(0deg);
+        }
+
+        to {
+            transform: rotate(360deg);
+        }
+
+    }
 
 </style>
 
@@ -175,6 +208,240 @@
                             class="numero">
                             -
                         </td>
+
+                    </tr>
+
+                </tbody>
+
+            </table>
+
+        </div>
+
+    </div>
+
+</div>
+
+
+
+<div class="panel panel-default"
+     id="div_totales_analizados"
+     data-url="<?php echo site_url('datos/totales_analizados'); ?>">
+
+    <div class="panel-heading">
+
+        <strong>
+            Números generales de registros analizados
+        </strong>
+
+    </div>
+
+    <div class="panel-body">
+
+        <div class="row">
+
+            <div class="col-sm-3 col-xs-6">
+
+                <div class="form-group">
+
+                    <label for="analizados_anio">
+                        Año
+                    </label>
+
+                    <select
+                        id="analizados_anio"
+                        class="form-control input-sm">
+                    </select>
+
+                </div>
+
+            </div>
+
+            <div class="col-sm-4 col-xs-6">
+
+                <div class="form-group">
+
+                    <label for="analizados_mes">
+                        Mes de corte
+                    </label>
+
+                    <select
+                        id="analizados_mes"
+                        class="form-control input-sm">
+
+                        <option value="1">Enero</option>
+                        <option value="2">Febrero</option>
+                        <option value="3">Marzo</option>
+                        <option value="4">Abril</option>
+                        <option value="5">Mayo</option>
+                        <option value="6">Junio</option>
+                        <option value="7">Julio</option>
+                        <option value="8">Agosto</option>
+                        <option value="9">Septiembre</option>
+                        <option value="10">Octubre</option>
+                        <option value="11">Noviembre</option>
+                        <option value="12">Diciembre</option>
+
+                    </select>
+
+                </div>
+
+            </div>
+
+            <div class="col-sm-5 col-xs-12">
+
+                <div class="form-group">
+
+                    <label>&nbsp;</label>
+
+                    <div>
+
+                        <button
+                            type="button"
+                            id="btn_actualizar_analizados"
+                            class="btn btn-default btn-sm">
+
+                            <span class="glyphicon glyphicon-refresh">
+                            </span>
+
+                            Actualizar
+
+                        </button>
+
+                    </div>
+
+                </div>
+
+            </div>
+
+        </div>
+
+        <!-- Periodo consultado -->
+
+        <div
+            id="analizados_periodo"
+            class="text-muted"
+            style="margin-bottom:10px;"
+            aria-live="polite">
+
+        </div>
+
+        <!-- Indicador de carga -->
+
+        <div
+            id="analizados_cargando"
+            class="text-center text-muted"
+            style="display:none; padding:15px;">
+
+            <span
+                class="glyphicon glyphicon-refresh
+                       analizados-girando">
+            </span>
+
+            Consultando registros analizados...
+
+        </div>
+
+        <!-- Mensaje de error -->
+
+        <div
+            id="analizados_error"
+            class="alert alert-warning"
+            style="display:none;">
+
+        </div>
+
+        <!-- Tabla de resultados -->
+
+        <div
+            id="analizados_resultados"
+            class="table-responsive">
+
+            <table class="table table-bordered">
+
+                <thead>
+
+                    <tr class="active">
+
+                        <th>Base</th>
+
+                        <th class="text-center">
+                            Revistas
+                        </th>
+
+                        <th class="text-center">
+                            Artículos
+                        </th>
+
+                        <th class="text-center">
+                            Artículos con enlace
+                            a texto completo
+                        </th>
+
+                    </tr>
+
+                </thead>
+
+                <tbody>
+
+                    <!-- CLASE -->
+
+                    <tr>
+
+                        <th>CLASE</th>
+
+                        <td
+                            id="analizados_revistas_clase"
+                            class="text-center">—</td>
+
+                        <td
+                            id="analizados_articulos_clase"
+                            class="text-center">—</td>
+
+                        <td
+                            id="analizados_texto_completo_clase"
+                            class="text-center">—</td>
+
+                    </tr>
+
+                    <!-- PERIÓDICA -->
+
+                    <tr>
+
+                        <th>PERIÓDICA</th>
+
+                        <td
+                            id="analizados_revistas_periodica"
+                            class="text-center">—</td>
+
+                        <td
+                            id="analizados_articulos_periodica"
+                            class="text-center">—</td>
+
+                        <td
+                            id="analizados_texto_completo_periodica"
+                            class="text-center">—</td>
+
+                    </tr>
+
+                    <!-- TOTAL -->
+
+                    <tr
+                        class="active"
+                        style="font-weight:bold;">
+
+                        <th>TOTAL</th>
+
+                        <td
+                            id="analizados_revistas_total"
+                            class="text-center">—</td>
+
+                        <td
+                            id="analizados_articulos_total"
+                            class="text-center">—</td>
+
+                        <td
+                            id="analizados_texto_completo_total"
+                            class="text-center">—</td>
 
                     </tr>
 

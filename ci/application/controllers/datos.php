@@ -2992,7 +2992,7 @@ class Datos extends REST_Controller {
          * Un sistema aparece sólo una vez, aunque se reabra después.
          * ============================================================ */
         public function avance_pc_retro_get($anio=null, $mes=null){
-            $this->load->database('prueba');
+            $this->load->database();
 
             $anio = ($anio === null) ? (int)date('Y') : (int)$anio;
             $mes = ($mes === null || $mes === '') ? null : (int)$mes;
@@ -3090,5 +3090,575 @@ SQL;
 
             $query = $this->db->query($sql, array($inicio, $fin));
             $this->response($query->result_array(), 200);
+        }
+		
+		public function totales_analizados_get($anio = null, $mes = null)
+        {
+            $this->cors_portatil_catalogo();
+
+            $this->load->database();
+
+            /* =================================================
+               VALIDAR PERIODO
+               ================================================= */
+
+            if (
+                !ctype_digit((string) $anio) ||
+                !ctype_digit((string) $mes)
+            ) {
+                $this->response(
+                    array('error' => 'Periodo incorrecto'),
+                    400
+                );
+                return;
+            }
+
+            $anio = (int) $anio;
+            $mes  = (int) $mes;
+
+            if (
+                $anio < 1900 ||
+                $anio > (int) date('Y') ||
+                $mes < 1 ||
+                $mes > 12
+            ) {
+                $this->response(
+                    array('error' => 'Periodo incorrecto'),
+                    400
+                );
+                return;
+            }
+
+            /* =================================================
+               DETERMINAR FECHA LIMITE EXCLUSIVA
+               ================================================= */
+
+            $fecha = new DateTime(
+                sprintf('%04d-%02d-01', $anio, $mes)
+            );
+
+            $mesActual = new DateTime(
+                'first day of this month midnight'
+            );
+
+            if ($fecha > $mesActual) {
+                $this->response(
+                    array('error' => 'No se permiten meses futuros'),
+                    400
+                );
+                return;
+            }
+
+            $fecha->modify('+1 month');
+
+            $fechaLimite = $fecha->format('Y-m-d');
+
+            /* =================================================
+               CONSULTA DE ESTADISTICAS
+               ================================================= */
+
+            $query = <<<'SQL'
+
+                WITH parametros AS (
+                    SELECT CAST(? AS date) AS fecha_limite
+                ),
+
+                /* =============================================
+                   1. PRIMER COMPLETADO EN BITACORA
+                   ============================================= */
+
+                completados AS MATERIALIZED (
+                    SELECT
+                        sistema,
+                        MIN(fecha) AS fecha_completado
+                    FROM bitacora
+                    WHERE movimiento = 'Completado'
+                    GROUP BY sistema
+                ),
+
+                /* =============================================
+                   2. IDENTIFICAR REGISTROS COSECHADOS
+                   ============================================= */
+
+                cosechados AS MATERIALIZED (
+                    SELECT sistema
+                    FROM catalogador
+                    WHERE id = 1
+                      AND nombre IN (
+                          'OJS',
+                          'SciELO',
+                          'EDITOR'
+                      )
+                ),
+
+                /* =============================================
+                   3. PRIMEROS MOVIMIENTOS HUMANOS
+
+                   Utiliza idx_catalogador_humano_inicial
+                   ============================================= */
+
+                primeros AS MATERIALIZED (
+                    SELECT DISTINCT ON (c.sistema)
+                        c.sistema,
+                        c.fecha
+
+                    FROM catalogador c
+
+                    WHERE c.id <= 1
+                      AND c.nombre NOT IN (
+                          'OJS',
+                          'SciELO',
+                          'EDITOR'
+                      )
+
+                    ORDER BY
+                        c.sistema,
+                        c.id
+                ),
+
+                /* =============================================
+                   4. ARTICULOS CANDIDATOS
+
+                   - Historicos reales de ALEPH
+                   - Completados
+                   - Completados anteriormente y reabiertos
+                   ============================================= */
+
+                candidatos AS MATERIALIZED (
+                    SELECT
+                        a.sistema,
+                        a.revista,
+                        LEFT(a.sistema, 3) AS base,
+                        a.estatus,
+                        a.asignado,
+                        a."fechaIngreso",
+
+                        (
+                            a.url IS NOT NULL
+                            AND a.url::text <> '[]'
+                        ) AS texto_completo,
+
+                        b.fecha_completado,
+
+                        /* Identificar historicos de ALEPH */
+
+                        (
+                            a.estatus IS NULL
+                            AND a.asignado IS NULL
+                            AND o.sistema IS NULL
+                        ) AS es_historico
+
+                    FROM article a
+
+                    LEFT JOIN completados b
+                        ON b.sistema = a.sistema
+
+                    LEFT JOIN cosechados o
+                        ON o.sistema = a.sistema
+
+                    WHERE a.estatus IS DISTINCT FROM 'B'
+
+                      /* Unicamente CLASE y PERIODICA */
+
+                      AND (
+                          a.sistema LIKE 'CLA%'
+                          OR a.sistema LIKE 'PER%'
+                      )
+
+                      /* Excluir historicos con DSpace FALSE */
+
+                      AND NOT (
+                          a.estatus IS NULL
+                          AND a.asignado IS NULL
+                          AND o.sistema IS NULL
+                          AND a."DSpace" IS FALSE
+                      )
+
+                      /* Incluir exclusivamente registros analizados */
+
+                      AND (
+
+                          /* Historicos que no provienen de cosecha */
+
+                          (
+                              a.estatus IS NULL
+                              AND a.asignado IS NULL
+                              AND o.sistema IS NULL
+                          )
+
+                          OR
+
+                          /* Registros actualmente completados */
+
+                          a.estatus = 'C'
+
+                          OR
+
+                          /* Registros completados anteriormente */
+
+                          b.fecha_completado IS NOT NULL
+                      )
+                ),
+
+                /* =============================================
+                   5. HISTORICOS DE ALEPH
+                   ============================================= */
+
+                historicos AS MATERIALIZED (
+                    SELECT
+                        a.sistema,
+                        a.revista,
+                        a.base,
+                        a.texto_completo,
+                        a."fechaIngreso",
+
+                        p.sistema AS sistema_inicial,
+                        p.fecha AS fecha_inicial
+
+                    FROM candidatos a
+
+                    LEFT JOIN primeros p
+                        ON p.sistema = a.sistema
+
+                    WHERE a.es_historico
+                ),
+
+                /* =============================================
+                   6. HISTORICOS SIN MOVIMIENTO HUMANO INICIAL
+
+                   Se conservan aunque no exista catalogador
+                   ============================================= */
+
+                historicos_faltantes AS MATERIALIZED (
+                    SELECT *
+                    FROM historicos
+                    WHERE sistema_inicial IS NULL
+                ),
+
+                /* =============================================
+                   7. COMPLETADOS SIN MOVIMIENTO EN BITACORA
+                   ============================================= */
+
+                completados_faltantes AS MATERIALIZED (
+                    SELECT
+                        sistema,
+                        revista,
+                        base,
+                        asignado,
+                        texto_completo
+
+                    FROM candidatos
+
+                    WHERE estatus = 'C'
+                      AND fecha_completado IS NULL
+                ),
+
+                /* =============================================
+                   8. UNIFICAR TODOS LOS REGISTROS ANALIZADOS
+                   ============================================= */
+
+                registros AS (
+
+                    /* -----------------------------------------
+                       8.1 Historicos con movimiento humano inicial
+                       ----------------------------------------- */
+
+                    SELECT
+                        h.sistema,
+                        h.revista,
+                        h.base,
+                        h.texto_completo,
+
+                        COALESCE(
+                            h.fecha_inicial,
+                            h."fechaIngreso"
+                        ) AS fecha_analizado,
+
+                        TRUE AS historico
+
+                    FROM historicos h
+
+                    WHERE h.sistema_inicial IS NOT NULL
+
+                    UNION ALL
+
+                    /* -----------------------------------------
+                       8.2 Historicos sin movimiento humano inicial
+
+                       Si no existe otro movimiento humano,
+                       utilizar fechaIngreso.
+
+                       Si tampoco existe fechaIngreso,
+                       conservar como historico sin fecha.
+                       ----------------------------------------- */
+
+                    SELECT
+                        h.sistema,
+                        h.revista,
+                        h.base,
+                        h.texto_completo,
+
+                        COALESCE(
+                            c.fecha,
+                            h."fechaIngreso"
+                        ) AS fecha_analizado,
+
+                        TRUE AS historico
+
+                    FROM historicos_faltantes h
+
+                    LEFT JOIN LATERAL (
+                        SELECT c.fecha
+
+                        FROM catalogador c
+
+                        WHERE c.sistema = h.sistema
+
+                          AND c.nombre NOT IN (
+                              'OJS',
+                              'SciELO',
+                              'EDITOR'
+                          )
+
+                        ORDER BY c.id
+
+                        LIMIT 1
+                    ) c ON TRUE
+
+                    UNION ALL
+
+                    /* -----------------------------------------
+                       8.3 Completados con movimiento en bitacora
+
+                       Incluye registros que actualmente
+                       puedan encontrarse reabiertos.
+                       ----------------------------------------- */
+
+                    SELECT
+                        a.sistema,
+                        a.revista,
+                        a.base,
+                        a.texto_completo,
+
+                        a.fecha_completado AS fecha_analizado,
+
+                        FALSE AS historico
+
+                    FROM candidatos a
+
+                    WHERE a.fecha_completado IS NOT NULL
+                      AND NOT a.es_historico
+
+                    UNION ALL
+
+                    /* -----------------------------------------
+                       8.4 Completados sin movimiento en bitacora
+
+                       Utilizar el ultimo movimiento del
+                       analista asignado.
+                       ----------------------------------------- */
+
+                    SELECT
+                        a.sistema,
+                        a.revista,
+                        a.base,
+                        a.texto_completo,
+
+                        c.fecha AS fecha_analizado,
+
+                        FALSE AS historico
+
+                    FROM completados_faltantes a
+
+                    INNER JOIN LATERAL (
+                        SELECT c.fecha
+
+                        FROM catalogador c
+
+                        WHERE c.sistema = a.sistema
+                          AND c.nombre = a.asignado
+
+                          AND c.nombre NOT IN (
+                              'OJS',
+                              'SciELO',
+                              'EDITOR'
+                          )
+
+                        ORDER BY
+                            c.fecha DESC,
+                            c.id DESC
+
+                        LIMIT 1
+                    ) c ON TRUE
+                ),
+
+                /* =============================================
+                   9. APLICAR FECHA DE CORTE
+
+                   Agrupar por revista antes de ejecutar slug()
+                   ============================================= */
+
+                por_revista AS (
+                    SELECT
+                        r.base,
+                        r.revista,
+
+                        COUNT(*) AS articulos,
+
+                        COUNT(*) FILTER (
+                            WHERE r.texto_completo
+                        ) AS texto_completo,
+
+                        COUNT(*) FILTER (
+                            WHERE r.historico
+                              AND r.fecha_analizado IS NULL
+                        ) AS historicos_sin_fecha
+
+                    FROM registros r
+
+                    CROSS JOIN parametros p
+
+                    WHERE (
+
+                        /* Registros anteriores a la fecha limite */
+
+                        r.fecha_analizado < p.fecha_limite
+
+                        OR
+
+                        /* Conservar historicos sin fecha */
+
+                        (
+                            r.historico
+                            AND r.fecha_analizado IS NULL
+                        )
+                    )
+
+                    GROUP BY
+                        r.base,
+                        r.revista
+                ),
+
+                /* =============================================
+                   10. NORMALIZAR TITULOS DE REVISTAS
+                   ============================================= */
+
+                revistas_normalizadas AS MATERIALIZED (
+                    SELECT
+                        base,
+                        slug(revista) AS revista,
+                        articulos,
+                        texto_completo,
+                        historicos_sin_fecha
+
+                    FROM por_revista
+                )
+
+                /* =============================================
+                   11. TOTALES GENERALES
+                   ============================================= */
+
+                SELECT
+
+                    /* REVISTAS */
+
+                    COUNT(DISTINCT revista)
+                        FILTER (
+                            WHERE base = 'CLA'
+                        ) AS revistas_clase,
+
+                    COUNT(DISTINCT revista)
+                        FILTER (
+                            WHERE base = 'PER'
+                        ) AS revistas_periodica,
+
+                    COUNT(DISTINCT revista)
+                        AS revistas_total,
+
+
+                    /* ARTICULOS */
+
+                    COALESCE(
+                        SUM(articulos)
+                        FILTER (
+                            WHERE base = 'CLA'
+                        ),
+                        0
+                    ) AS articulos_clase,
+
+                    COALESCE(
+                        SUM(articulos)
+                        FILTER (
+                            WHERE base = 'PER'
+                        ),
+                        0
+                    ) AS articulos_periodica,
+
+                    COALESCE(
+                        SUM(articulos),
+                        0
+                    ) AS articulos_total,
+
+
+                    /* ARTICULOS CON ENLACE A TEXTO COMPLETO */
+
+                    COALESCE(
+                        SUM(texto_completo)
+                        FILTER (
+                            WHERE base = 'CLA'
+                        ),
+                        0
+                    ) AS texto_completo_clase,
+
+                    COALESCE(
+                        SUM(texto_completo)
+                        FILTER (
+                            WHERE base = 'PER'
+                        ),
+                        0
+                    ) AS texto_completo_periodica,
+
+                    COALESCE(
+                        SUM(texto_completo),
+                        0
+                    ) AS texto_completo_total,
+
+
+                    /* CONTROL DE HISTORICOS SIN FECHA */
+
+                    COALESCE(
+                        SUM(historicos_sin_fecha),
+                        0
+                    ) AS historicos_sin_fecha
+
+                FROM revistas_normalizadas
+
+        SQL;
+
+            /* =================================================
+               EJECUTAR CONSULTA
+               ================================================= */
+
+            $resultado = $this->db->query(
+                $query,
+                array($fechaLimite)
+            );
+
+            if (!$resultado) {
+
+                $this->response(
+                    array(
+                        'error' => 'No fue posible obtener las estadísticas'
+                    ),
+                    500
+                );
+
+                return;
+            }
+
+            $this->response(
+                $resultado->result_array(),
+                200
+            );
         }
 }
