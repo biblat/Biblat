@@ -53,7 +53,7 @@ class_ver = {
                 /\bCentro de Educação e Saúde, Cuité, PB, Brasil\b/i
             ],
             //Licesncias
-            'licencia' : /^https?:\/\/creativecommons\.org\/licenses/,
+            'licencia': /(^https?:\/\/creativecommons\.org\/licenses|derechos\s+reservados|derechos\s+de\s+autor|copyright)/i,
             //Palabras completas en título
             'titulo_completo' : [
                 /^carta\s*al\s*lector$/,
