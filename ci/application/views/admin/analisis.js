@@ -145,12 +145,26 @@ class_av = {
         tr: '<tr><td><revista></td>\n\
             <td><issn></td>\n\
             <td><numero></td>\n\
-            <td><span id="<id>" class="<class> <sistema>" style="<style>" ><art></span></td>\n\
+            <td><span id="<id>" class="<class> <sistema>" style="<style>"><art></span></td>\n\
             <td><a href="<url1>" target="_blank"><texto1></a></td>\n\
             <td><a href="<url2>" target="_blank"><texto2></a></td>\n\
             <td><fecha></td>\n\
             <td><fecha_c></td>\n\
-            <td><div class="estatus-cell" style="display:flex;align-items:center;flex-wrap:wrap;gap:4px;white-space:normal;min-width:0"><span id="estatus-<id_estatus>" style="background-color:<color>" class="badge"><estatus></span><span id="pc-status-<sistema_pc>" class="pc-status-slot"><pc_status></span><span class="ia-status-slot" data-sistema="<sistema_ia>"></span><span class="consulta-status-slot" data-sistema="<sistema_consulta>"><consulta></span><span class="reabrir-status-slot" data-sistema="<sistema_reabrir>"><reabrir></span></div></td>',
+            <td>\n\
+                <div class="estatus-cell" style="display:flex;flex-direction:column;align-items:flex-start;gap:3px;white-space:normal;min-width:0">\n\
+                    <div class="estatus-principal">\n\
+                        <span id="estatus-<id_estatus>" style="background-color:<color>" class="badge"><estatus></span>\n\
+                    </div>\n\
+                    <div class="estatus-indicadores" style="display:flex;align-items:center;flex-wrap:wrap;gap:4px;max-width:100%">\n\
+                        <span id="pc-status-<sistema_pc>" class="pc-status-slot"><pc_status></span>\n\
+                        <span class="ia-status-slot" data-sistema="<sistema_ia>"></span>\n\
+                    </div>\n\
+                    <div class="estatus-acciones" style="display:flex;align-items:center;flex-wrap:nowrap;gap:4px">\n\
+                        <span class="consulta-status-slot" data-sistema="<sistema_consulta>"><consulta></span>\n\
+                        <span class="reabrir-status-slot" data-sistema="<sistema_reabrir>"><reabrir></span>\n\
+                    </div>\n\
+                </div>\n\
+            </td>',
         barra_avance:   '<div class="progress-bar progress-bar-warning progress-bar-striped" role="progressbar" aria-valuenow="<avance>" aria-valuemin="0" aria-valuemax="100" style="width: <avance>%">' +
                         '<span style="color:black"><b><avance> %</b></span>' +
                         '</div>',
@@ -5184,16 +5198,12 @@ class_av = {
     pc_status_info: function(articulo){
         articulo = articulo || {};
         var features = (typeof cons !== 'undefined' && cons.features) ? cons.features : {};
+
         if(features.mostrar_flujo_palabras_clave !== true){
             return null;
         }
-        var estatusPC = String(articulo.estatusPC == null ? '' : articulo.estatusPC).trim().toUpperCase();
-        var asignadoPC = String(articulo.asignadoPC == null ? '' : articulo.asignadoPC).trim();
 
-        // No mostrar un estado PC en registros que nunca han entrado al flujo de palabras clave.
-        if(estatusPC === '' && asignadoPC === ''){
-            return null;
-        }
+        var estatusPC = String(articulo.estatusPC == null ? '' : articulo.estatusPC).trim().toUpperCase();
 
         if(estatusPC === 'C'){
             return {
@@ -5202,6 +5212,7 @@ class_av = {
                 titulo: 'Palabras clave completadas'
             };
         }
+
         if(estatusPC === 'R'){
             return {
                 clase: 'pc-status-revision',
@@ -5210,11 +5221,11 @@ class_av = {
             };
         }
 
-        // A o una asignación PC existente sin estado explícito equivalen a pendiente.
+        // Incluye estatus A, NULL y vacío.
         return {
             clase: 'pc-status-pendiente',
-            texto: 'PC: Pendiente',
-            titulo: 'Palabras clave asignadas, aún sin completar'
+            texto: 'PC',
+            titulo: 'Palabras clave pendientes de completar'
         };
     },
 
@@ -8760,6 +8771,11 @@ class_av = {
             if(id_filtro1 === 'palabrasIA'){
                 lis += class_av.var.li.replace('<id>', '1').replace('<val>', 'Generadas');
                 lis += class_av.var.li.replace('<id>', '0').replace('<val>', 'Sin generar');
+
+            }else if(id_filtro1 === 'estatusPC'){
+                lis += class_av.var.li.replace('<id>', 'C').replace('<val>', 'Completado PC');
+                lis += class_av.var.li.replace('<id>', 'SC').replace('<val>', 'Sin completar');
+
             }else{
                 var sel = class_utils.unique(class_av.var.articulosJSON, this.id).sort();
                 $.each(sel, function(i,val){
@@ -8821,6 +8837,19 @@ class_av = {
                             loading.end();
                         });
                     return;
+                }else if(id_filtro1 === 'estatusPC'){
+
+                    filtro = class_av.var.articulosJSON.filter(function(articulo){
+
+                        var estatusPC = String(articulo.estatusPC || '').trim().toUpperCase();
+
+                        if(valorSeleccionado === 'SC'){
+                            return estatusPC !== 'C';
+                        }
+
+                        return estatusPC === valorSeleccionado;
+                    });
+
                 }else{
                     filtro = class_utils.filter_prop(class_av.var.articulosJSON, id_filtro1, this.id);
                 }
