@@ -52,6 +52,14 @@ class Buscar extends CI_Controller{
 					 'input_text' => rawurldecode($slug)//$this->input->get_post('slug')
 				 );
 
+				 // Inicializar cURL
+				 $ch = curl_init($url);
+
+				 // Configurar opciones de cURL
+				 curl_setopt($ch, CURLOPT_POST, true); // Indicar que es una solicitud POST
+				 curl_setopt($ch, CURLOPT_POSTFIELDS, http_build_query($data)); // Enviar los datos
+				 curl_setopt($ch, CURLOPT_RETURNTRANSFER, true); // Obtener la respuesta como una cadena
+
 				 // Ejecutar la solicitud
 					$response = curl_exec($ch);
 
@@ -84,17 +92,6 @@ class Buscar extends CI_Controller{
 						redirect('main');
 						return;
 					}
-
-				 // Configurar opciones de cURL
-				 curl_setopt($ch, CURLOPT_POST, true); // Indicar que es una solicitud POST
-				 curl_setopt($ch, CURLOPT_POSTFIELDS, http_build_query($data)); // Enviar los datos
-				 curl_setopt($ch, CURLOPT_RETURNTRANSFER, true); // Obtener la respuesta como una cadena
-
-				 // Ejecutar la solicitud y obtener la respuesta
-				 $response = curl_exec($ch);
-
-				 // Cerrar la sesión cURL
-				 curl_close($ch);
 
 				 $this->load->database();
 
