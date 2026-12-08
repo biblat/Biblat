@@ -10,6 +10,33 @@
 		$rate_limit_f = $this->session->userdata('rate_limit');
         $rate_limit_f = implode(',', is_array($rate_limit_f) ? $rate_limit_f : []);
     ?>
+	<?php
+	$error_ia = $this->session->flashdata('error_busqueda_ia');
+
+	if (!empty($error_ia)):
+	?>
+
+		<div class="alert alert-warning alert-dismissible"
+			 role="alert">
+
+			<button type="button"
+					class="close"
+					data-dismiss="alert"
+					aria-label="Cerrar">
+				<span aria-hidden="true">&times;</span>
+			</button>
+
+			<span class="fa fa-exclamation-triangle"></span>
+
+			<?php echo htmlspecialchars(
+				$error_ia,
+				ENT_QUOTES,
+				'UTF-8'
+			); ?>
+
+		</div>
+
+	<?php endif; ?>
 	<form action="{site_url('buscar')}" id="searchform" method="post" role="search" autocomplete="off">
         <div class="form-group">
             <div class="input-group">

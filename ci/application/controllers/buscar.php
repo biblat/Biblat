@@ -52,8 +52,38 @@ class Buscar extends CI_Controller{
 					 'input_text' => rawurldecode($slug)//$this->input->get_post('slug')
 				 );
 
-				 // Inicializar cURL
-				 $ch = curl_init($url);
+				 // Ejecutar la solicitud
+					$response = curl_exec($ch);
+
+					// Obtener información de la petición
+					$http_code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+					$curl_errno = curl_errno($ch);
+					$curl_error = curl_error($ch);
+
+					curl_close($ch);
+
+					// Verificar si ocurrió algún error
+					if (
+						$response === false ||
+						$curl_errno !== 0 ||
+						$http_code !== 200
+					) {
+
+						log_message(
+							'error',
+							'Busqueda IA - HTTP: ' . $http_code .
+							' | cURL: ' . $curl_errno .
+							' | Error: ' . $curl_error
+						);
+
+						$this->session->set_flashdata(
+							'error_busqueda_ia',
+							_('La búsqueda utilizando lenguaje natural no está disponible por el momento.')
+						);
+
+						redirect('main');
+						return;
+					}
 
 				 // Configurar opciones de cURL
 				 curl_setopt($ch, CURLOPT_POST, true); // Indicar que es una solicitud POST
