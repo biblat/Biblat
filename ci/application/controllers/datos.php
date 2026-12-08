@@ -363,7 +363,7 @@ class Datos extends REST_Controller {
             $this->response($query->result_array(), 200);
         }
         
-        public function avance_get($anio=null){
+        public function avance_get_old($anio=null){
             $data = array();
             $this->load->database();
             
@@ -779,7 +779,296 @@ class Datos extends REST_Controller {
             $this->response($query->result_array(), 200);
         }
         
-        public function avancepc_get($anio=null){
+        
+		public function avance_get($anio=null){
+
+			$data = array();
+			$this->load->database();
+
+			if($anio == null){
+				$txtAnioPH = 'extract(year from ph.fecha) = extract(year from CURRENT_DATE)';
+			}else{
+				$txtAnioPH = 'extract(year from ph.fecha) = ' . (int)$anio;
+			}
+
+			$query = '
+
+				WITH base AS (
+
+					SELECT
+						a.sistema,
+						a.asignado,
+						a.estatus,
+						a."fechaAsignado",
+
+						ph.nombre AS primer_humano,
+						ph.fecha AS fecha_produccion,
+
+						/* Identificar artículos completados
+						   que posteriormente fueron reabiertos */
+						EXISTS (
+							SELECT 1
+							FROM bitacora bt
+							WHERE bt.sistema = a.sistema
+							  AND bt.movimiento = \'Completado\'
+						) AS tuvo_completado
+
+					FROM article a
+
+					/* ============================================
+					 * PRIMER CATALOGADOR HUMANO
+					 *
+					 * Responsable y fecha de producción original.
+					 * ============================================ */
+					INNER JOIN LATERAL (
+						SELECT
+							c.nombre,
+							c.fecha
+						FROM catalogador c
+						WHERE c.sistema = a.sistema
+						  AND c.nombre NOT IN (
+							  \'OJS\', \'SciELO\', \'EDITOR\'
+						  )
+						ORDER BY c.fecha, c.id
+						LIMIT 1
+					) ph ON TRUE
+
+					WHERE
+						(
+							a.sistema LIKE \'CLA%\'
+							OR a.sistema LIKE \'PER%\'
+						)
+						AND '.$txtAnioPH.'
+				),
+
+				/* ================================================
+				 * PRODUCCIÓN ORIGINAL
+				 *
+				 * Se atribuye al primer catalogador humano,
+				 * independientemente del analista asignado
+				 * actualmente.
+				 * ================================================ */
+				normal_original AS (
+
+					SELECT
+						b.sistema,
+
+						b.primer_humano AS analista,
+						b.primer_humano AS nombre,
+
+						b."fechaAsignado",
+
+						(
+							b.estatus IS NOT NULL
+							AND b.asignado IS NOT NULL
+						) AS manual_valido,
+
+						(
+							b.estatus = \'C\'
+
+							OR (
+								b.estatus IS NULL
+								AND b.asignado IS NULL
+							)
+
+							OR (
+								b.estatus IN (\'A\', \'R\')
+								AND b.tuvo_completado
+							)
+						) AS es_produccion,
+
+						(b.estatus = \'P\') AS es_pendiente_normal,
+
+						(b.estatus = \'B\') AS es_borrado,
+
+						FALSE AS es_revision,
+						FALSE AS sin_analizar
+
+					FROM base b
+
+					WHERE
+						b.estatus IN (\'P\', \'C\', \'B\')
+
+						OR (
+							b.estatus IS NULL
+							AND b.asignado IS NULL
+						)
+
+						OR (
+							b.estatus IN (\'A\', \'R\')
+							AND b.tuvo_completado
+						)
+				),
+
+				/* ================================================
+				 * ASIGNACIONES ACTUALES / REVISIÓN
+				 *
+				 * Se consulta directamente article.
+				 *
+				 * NO requiere movimiento humano en catalogador.
+				 * NO requiere verificar el origen de cosecha.
+				 * NO incluye asignaciones exclusivas de PC.
+				 * ================================================ */
+				normal_revision AS (
+
+					SELECT
+						a.sistema,
+
+						a.asignado AS analista,
+						a.asignado AS nombre,
+
+						a."fechaAsignado",
+
+						FALSE AS manual_valido,
+
+						FALSE AS es_produccion,
+
+						FALSE AS es_pendiente_normal,
+
+						FALSE AS es_borrado,
+
+						(a.estatus = \'R\') AS es_revision,
+
+						NOT EXISTS (
+							SELECT 1
+							FROM catalogador c
+							WHERE c.sistema = a.sistema
+							  AND c.nombre NOT IN (\'OJS\', \'SciELO\', \'EDITOR\')
+						) AS sin_analizar
+
+					FROM article a
+
+					WHERE
+						a.estatus IN (\'A\', \'R\')
+
+						AND a.asignado IS NOT NULL
+
+						AND (
+							a.sistema LIKE \'CLA%\'
+							OR a.sistema LIKE \'PER%\'
+						)
+				),
+
+				/* ================================================
+				 * REUNIR PRODUCCIÓN Y ASIGNACIONES NORMALES
+				 *
+				 * No se incluyen asignaciones de palabras clave.
+				 * ================================================ */
+				asignaciones AS (
+
+					SELECT * FROM normal_original
+
+					UNION ALL
+
+					SELECT * FROM normal_revision
+				),
+
+				/* ================================================
+				 * AGRUPAR POR SISTEMA Y ANALISTA
+				 *
+				 * Un mismo artículo cuenta una sola vez
+				 * para cada analista.
+				 * ================================================ */
+				registros AS (
+
+					SELECT
+						sistema,
+						analista,
+
+						MAX(nombre) AS nombre,
+
+						MAX("fechaAsignado") AS "fechaAsignado",
+
+						BOOL_OR(manual_valido) AS manual_valido,
+
+						BOOL_OR(es_produccion) AS es_produccion,
+
+						BOOL_OR(es_pendiente_normal)
+							AS es_pendiente_normal,
+
+						BOOL_OR(es_borrado) AS es_borrado,
+
+						BOOL_OR(es_revision) AS es_revision,
+						
+						BOOL_OR(sin_analizar) AS sin_analizar
+
+					FROM asignaciones
+
+					WHERE analista IS NOT NULL
+
+					GROUP BY
+						sistema,
+						analista
+				)
+
+				SELECT
+					r.analista,
+
+					MAX(r.nombre) AS nombre,
+
+					/* ============================================
+					 * TOTAL DE REGISTROS ASIGNADOS
+					 * ============================================ */
+					COUNT(*) AS total,
+
+					/* ============================================
+					 * EN REVISIÓN
+					 * ============================================ */
+					COUNT(*) FILTER (
+						WHERE r.es_revision
+					) AS revision,
+
+					/* ============================================
+					 * ANÁLISIS NORMAL TERMINADO,
+					 * PENDIENTE DE PALABRAS CLAVE
+					 * ============================================ */
+					COUNT(*) FILTER (
+						WHERE r.es_pendiente_normal
+					) AS pendiente_pc,
+
+					/* ============================================
+					 * COMPLETADOS DE COSECHA
+					 * ============================================ */
+					COUNT(*) FILTER (
+						WHERE
+							r.es_produccion
+							AND r."fechaAsignado" IS NOT NULL
+					) AS completados,
+
+					/* ============================================
+					 * COMPLETADOS MANUALES
+					 * ============================================ */
+					COUNT(*) FILTER (
+						WHERE
+							r.es_produccion
+							AND r."fechaAsignado" IS NULL
+							AND r.manual_valido
+					) AS completados_manual,
+
+					/* ============================================
+					 * BORRADOS / NO INDIZABLES
+					 * ============================================ */
+					COUNT(*) FILTER (
+						WHERE r.es_borrado
+					) AS borrados,
+					
+					/* Registros sin movimientos humanos */
+					COUNT(*) FILTER (
+						WHERE r.sin_analizar
+					) AS sin_analizar
+
+				FROM registros r
+
+				GROUP BY r.analista
+
+			';
+
+			$query = $this->db->query($query);
+			$this->response($query->result_array(), 200);
+		}
+		
+		
+		public function avancepc_get($anio=null){
             $data = array();
             $this->load->database();
             
